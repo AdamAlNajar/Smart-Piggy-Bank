@@ -1,0 +1,11 @@
+[package]
+name = "smart-atm-core"
+version = "0.1.0"
+edition = "2024"
+description = "Hardware-independent logic and screens of the Smart ATM"
+
+# Nothing in here touches hardware, so `cargo test` runs on a normal PC.
+
+[dependencies]
+esp-nvs = "0.6.3"
+log = "0.4.27"

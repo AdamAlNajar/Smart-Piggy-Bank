@@ -1,0 +1,39 @@
+[package]
+name = "smart-atm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Smart ATM firmware for the ESP32-S3"
+
+[[bin]]
+name = "smart-atm"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+smart-atm-core = { path = "../core" }
+
+critical-section = "1.2.0"
+embedded-storage = "0.3.1"
+esp-alloc = { version = "0.12.0", features = ["esp32s3"] }
+esp-backtrace = { version = "0.21.0", features = ["esp32s3", "panic-handler", "log-04"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s3", "log-04"] }
+esp-hal = { version = "~1.3.0", features = ["esp32s3", "unstable", "log-04"] }
+esp-log = { version = "0.1.0", features = ["esp32s3", "log-04"] }
+esp-nvs = "0.6.3"
+log = "0.4.27"
+
+# esp-hal must be built at opt-level 2 or 3: code that runs while the flash is
+# being written must not be split into functions that live in flash.
+[profile.dev]
+opt-level = "s"
+
+[profile.dev.package.esp-hal]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+debug = 2
+lto = "fat"
+opt-level = 2

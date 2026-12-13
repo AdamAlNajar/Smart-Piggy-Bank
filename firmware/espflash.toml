@@ -1,0 +1,11 @@
+# This board's flash chip (JEDEC 0x207018) is rejected by the stock
+# bootloader's XMC check -> endless "XMC flash startup fail" reboot loop.
+# Use a bootloader with that check disabled (see tools/patch_bootloader.py).
+[idf]
+bootloader = "../boot/bootloader_dio_80m_noxmc.bin"
+partition_table = "partitions.csv"
+
+[flash]
+mode = "dio"
+size = "16MB"
+frequency = "80MHz"
