@@ -1,6 +1,5 @@
 //! A 128x64 framebuffer with the few drawing operations the screens need.
-//! Pixel-compatible with Adafruit_GFX, from which the text and circle
-//! algorithms are ported.
+//! Pixel-compatible with Adafruit_GFX, from which the fonts come.
 
 use core::fmt::{self, Write};
 
@@ -24,58 +23,12 @@ pub enum Font {
 }
 
 impl Font {
-    /// Draws one character (if `canvas` is given), extends the horizontal
-    /// `bounds` of the text by it and returns the x of the next one.
-    fn put(self, c: u8, x: i32, y: i32, bounds: &mut Bounds, canvas: Option<&mut Canvas>) -> i32 {
+    /// Width of a character's pixels and the distance to the next character.
+    fn size(self, c: u8) -> (i32, i32) {
         match self {
-            Font::Classic(size) => {
-                bounds.extend(x, x + 6 * size - 1);
-                if let Some(canvas) = canvas {
-                    for (col, bits) in fonts::classic(c).iter().enumerate() {
-                        for row in (0..8).filter(|row| bits >> row & 1 == 1) {
-                            let (px, py) = (x + col as i32 * size, y + row * size);
-                            canvas.fill_rect(px, py, size, size, canvas.text_color);
-                        }
-                    }
-                }
-                x + 6 * size
-            }
-            Font::Org => {
-                let Some(glyph) = fonts::org(c) else { return x };
-                let (w, h) = (glyph.width as i32, glyph.height as i32);
-                bounds.extend(x, x + w - 1);
-                if let Some(canvas) = canvas {
-                    for i in 0..w * h {
-                        let byte = fonts::ORG_BITMAPS[glyph.offset as usize + i as usize / 8];
-                        if byte << (i % 8) & 0x80 != 0 {
-                            let (px, py) = (x + i % w, y + glyph.y_offset as i32 + i / w);
-                            canvas.pixel(px, py, canvas.text_color);
-                        }
-                    }
-                }
-                x + glyph.advance as i32
-            }
+            Font::Classic(scale) => (6 * scale, 6 * scale),
+            Font::Org => fonts::org(c).map_or((0, 0), |g| (g.width as i32, g.advance as i32)),
         }
-    }
-}
-
-/// Leftmost and rightmost pixel column of a text.
-#[derive(Clone, Copy)]
-struct Bounds {
-    min: i32,
-    max: i32,
-}
-
-impl Bounds {
-    const EMPTY: Self = Self { min: i32::MAX, max: -1 };
-
-    fn extend(&mut self, min: i32, max: i32) {
-        self.min = self.min.min(min);
-        self.max = self.max.max(max);
-    }
-
-    fn width(self) -> i32 {
-        if self.max >= self.min { self.max - self.min + 1 } else { 0 }
     }
 }
 
@@ -84,15 +37,20 @@ struct TextWriter<'a> {
     font: Font,
     x: i32,
     y: i32,
-    bounds: Bounds,
+    /// Where the pixels of the text end.
+    right: i32,
     canvas: Option<&'a mut Canvas>,
 }
 
 impl Write for TextWriter<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         for c in s.bytes() {
-            let canvas = self.canvas.as_deref_mut();
-            self.x = self.font.put(c, self.x, self.y, &mut self.bounds, canvas);
+            if let Some(canvas) = &mut self.canvas {
+                canvas.draw_char(c, self.x, self.y);
+            }
+            let (width, advance) = self.font.size(c);
+            self.right = self.right.max(self.x + width);
+            self.x += advance;
         }
         Ok(())
     }
@@ -165,63 +123,56 @@ impl Canvas {
         self.vline(x + w - 1, y, h);
     }
 
-    /// `r` must be at most half of the shorter side.
-    pub fn fill_round_rect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32) {
-        self.fill_rect(x + r, y, w - 2 * r, h, Color::White);
+    /// White box with rounded corners.
+    pub fn fill_round_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        // Three overlapping boxes, from widest to tallest.
+        for (dx, dy) in [(0, 2), (1, 1), (2, 0)] {
+            self.fill_rect(x + dx, y + dy, w - 2 * dx, h - 2 * dy, Color::White);
+        }
+    }
 
-        // Left and right edge, column by column along a midpoint circle.
-        let (left, right, top) = (x + r, x + w - r - 1, y + r);
-        let delta = h - 2 * r;
-        let mut column = |dx: i32, dy: i32| {
-            self.vline(right + dx, top - dy, 2 * dy + delta);
-            self.vline(left - dx, top - dy, 2 * dy + delta);
-        };
-        let (mut f, mut ddf_x, mut ddf_y) = (1 - r, 1, -2 * r);
-        let (mut cx, mut cy) = (0, r);
-        let (mut px, mut py) = (cx, cy);
-        while cx < cy {
-            if f >= 0 {
-                cy -= 1;
-                ddf_y += 2;
-                f += ddf_y;
+    fn draw_char(&mut self, c: u8, x: i32, y: i32) {
+        let color = self.text_color;
+        match self.font {
+            Font::Classic(scale) => {
+                for (col, bits) in (0..).zip(fonts::classic(c)) {
+                    for row in (0..8).filter(|row| bits >> row & 1 == 1) {
+                        self.fill_rect(x + col * scale, y + row * scale, scale, scale, color);
+                    }
+                }
             }
-            cx += 1;
-            ddf_x += 2;
-            f += ddf_x;
-            if cx < cy + 1 {
-                column(cx, cy);
+            Font::Org => {
+                let Some(glyph) = fonts::org(c) else { return };
+                let (w, h) = (glyph.width as i32, glyph.height as i32);
+                let top = y + glyph.y_offset as i32;
+                for i in 0..w * h {
+                    let byte = fonts::ORG_BITMAPS[glyph.offset as usize + i as usize / 8];
+                    if byte << (i % 8) & 0x80 != 0 {
+                        self.pixel(x + i % w, top + i / w, color);
+                    }
+                }
             }
-            if cy != py {
-                column(py, px);
-                py = cy;
-            }
-            px = cx;
         }
     }
 
     pub fn print(&mut self, x: i32, y: i32, text: impl fmt::Display) {
         let font = self.font;
-        let mut writer = TextWriter { font, x, y, bounds: Bounds::EMPTY, canvas: Some(self) };
         // TextWriter never fails.
-        let _ = write!(writer, "{text}");
+        let _ = write!(TextWriter { font, x, y, right: 0, canvas: Some(self) }, "{text}");
     }
 
     pub fn print_centered(&mut self, y: i32, text: impl fmt::Display) {
-        let bounds = self.measure(&text);
-        let x = (WIDTH - bounds.width()) / 2;
-        self.print(x - if bounds.width() > 0 { bounds.min } else { 0 }, y, text);
+        self.print((WIDTH - self.text_width(&text)) / 2, y, text);
     }
 
     /// Text that ends just before column `x_right`.
     pub fn print_right(&mut self, x_right: i32, y: i32, text: impl fmt::Display) {
-        let width = self.measure(&text).width();
-        self.print(x_right - width, y, text);
+        self.print(x_right - self.text_width(&text), y, text);
     }
 
-    fn measure(&self, text: &impl fmt::Display) -> Bounds {
-        let mut writer =
-            TextWriter { font: self.font, x: 0, y: 0, bounds: Bounds::EMPTY, canvas: None };
+    fn text_width(&self, text: &impl fmt::Display) -> i32 {
+        let mut writer = TextWriter { font: self.font, x: 0, y: 0, right: 0, canvas: None };
         let _ = write!(writer, "{text}");
-        writer.bounds
+        writer.right
     }
 }

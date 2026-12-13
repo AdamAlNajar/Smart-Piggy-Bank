@@ -1,7 +1,7 @@
 # Smart ATM in Rust
 
-A port of the C++ firmware in `../src`, with the same screens, keys, serial
-commands and saved balances.
+A coin bank for AED, JOD, BYN and USD with an OLED, four push buttons, a coin
+acceptor and a PIN-protected lock.
 
 | Folder | What's in it |
 | :--- | :--- |
@@ -10,6 +10,22 @@ commands and saved balances.
 
 Settings (PIN, coin tables, rates, timings) are in `core/src/config.rs`; pins
 are at the top of `main` in `firmware/src/main.rs`.
+
+## Buttons
+
+Each button connects its pin to GND; no resistors needed.
+
+| Button | Pin | Idle screen | PIN entry | Balances | "Box emptied?" |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Up | GPIO4 | next currency | digit +1 | | |
+| Down | GPIO5 | previous currency | digit -1 | clear balances... | |
+| OK | GPIO6 | enter PIN | next digit | | yes |
+| Back | GPIO7 | | delete digit, or leave | lock | no |
+
+The PIN is checked as soon as its last digit is confirmed.
+
+Without buttons, type them in the serial monitor: `ok up up down`. Other
+commands: `coin AED 0.50`, `pulse 2`, `status`.
 
 ## Build and flash
 
@@ -24,20 +40,16 @@ Then, with the board's "COM" USB port connected:
 
 ```sh
 source ~/export-esp.sh      # in every new terminal; sh/bash/zsh syntax
-cd rust/firmware
+cd firmware
 cargo run --release         # builds, flashes, opens the serial monitor
 ```
 
-`espflash.toml` makes it use the patched bootloader from `../boot`, which this
+`espflash.toml` makes it use the patched bootloader from `boot`, which this
 board needs, and the partition layout of the Arduino version.
 
 ## Test on the PC
 
 ```sh
-cd rust/core
+cd core
 cargo test
 ```
-
-`tests/cpp_parity.rs` replays a recording of the original C++ code and checks
-that every log line and every pixel is the same. If you change a screen or a
-setting on purpose, that test will fail: delete it once the C++ version is gone.

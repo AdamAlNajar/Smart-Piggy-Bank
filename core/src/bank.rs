@@ -24,6 +24,15 @@ impl Currency {
         Self::ALL.get(index as usize).copied()
     }
 
+    /// The next one in the list, after the last comes the first.
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % CURRENCY_COUNT]
+    }
+
+    pub fn previous(self) -> Self {
+        Self::ALL[(self as usize + CURRENCY_COUNT - 1) % CURRENCY_COUNT]
+    }
+
     pub fn name(self) -> &'static str {
         CURRENCIES[self as usize].name
     }
@@ -65,50 +74,28 @@ pub trait Store {
     fn save_selected(&mut self, currency: Currency) -> Result<(), StoreError>;
 }
 
-impl<S: Store> Store for &mut S {
-    fn load_balance(&mut self, currency: Currency) -> Option<i32> {
-        (**self).load_balance(currency)
-    }
-    fn save_balance(&mut self, currency: Currency, cents: i32) -> Result<(), StoreError> {
-        (**self).save_balance(currency, cents)
-    }
-    fn load_selected(&mut self) -> Option<u8> {
-        (**self).load_selected()
-    }
-    fn save_selected(&mut self, currency: Currency) -> Result<(), StoreError> {
-        (**self).save_selected(currency)
-    }
-}
-
-/// `None` = storage is broken: starts at zero and every save reports an error.
-impl<S: Store> Store for Option<S> {
-    fn load_balance(&mut self, currency: Currency) -> Option<i32> {
-        self.as_mut()?.load_balance(currency)
-    }
-    fn save_balance(&mut self, currency: Currency, cents: i32) -> Result<(), StoreError> {
-        self.as_mut().ok_or(StoreError)?.save_balance(currency, cents)
-    }
-    fn load_selected(&mut self) -> Option<u8> {
-        self.as_mut()?.load_selected()
-    }
-    fn save_selected(&mut self, currency: Currency) -> Result<(), StoreError> {
-        self.as_mut().ok_or(StoreError)?.save_selected(currency)
-    }
-}
-
 pub struct Bank<S> {
-    store: S,
+    /// `None` = storage is broken: balances only last until power is lost.
+    store: Option<S>,
     balances: [i32; CURRENCY_COUNT],
     selected: Currency,
 }
 
 impl<S: Store> Bank<S> {
-    /// Loads the saved balances.
-    pub fn new(mut store: S) -> Self {
-        let balances = Currency::ALL.map(|c| store.load_balance(c).unwrap_or(0));
-        let selected =
-            store.load_selected().and_then(Currency::from_index).unwrap_or(DEFAULT_CURRENCY);
-        Self { store, balances, selected }
+    /// Loads the saved balances. Without a store, they start at zero.
+    pub fn new(store: Option<S>) -> Self {
+        let mut bank = Self { store, balances: [0; CURRENCY_COUNT], selected: DEFAULT_CURRENCY };
+        if let Some(store) = &mut bank.store {
+            bank.balances = Currency::ALL.map(|c| store.load_balance(c).unwrap_or(0));
+            if let Some(saved) = store.load_selected().and_then(Currency::from_index) {
+                bank.selected = saved;
+            }
+        }
+        bank
+    }
+
+    pub fn into_store(self) -> Option<S> {
+        self.store
     }
 
     /// Adds a coin and saves.
@@ -137,7 +124,7 @@ impl<S: Store> Bank<S> {
         Money((total + 0.5) as i32)
     }
 
-    /// The currency the user chose on the keypad for the coins being inserted.
+    /// The currency the user chose for the coins being inserted.
     pub fn selected(&self) -> Currency {
         self.selected
     }
@@ -147,14 +134,16 @@ impl<S: Store> Bank<S> {
             return;
         }
         self.selected = currency;
-        if self.store.save_selected(currency).is_err() {
+        let saved = self.store.as_mut().map(|s| s.save_selected(currency));
+        if saved != Some(Ok(())) {
             log::error!("[bank] could not save the selected currency");
         }
     }
 
     fn save(&mut self, currency: Currency) {
         let cents = self.balances[currency as usize];
-        if self.store.save_balance(currency, cents).is_err() {
+        let saved = self.store.as_mut().map(|s| s.save_balance(currency, cents));
+        if saved != Some(Ok(())) {
             log::error!("[bank] could not save the {} balance", currency.name());
         }
     }

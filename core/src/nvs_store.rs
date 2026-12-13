@@ -7,6 +7,10 @@ use esp_nvs::{Get, Key, Nvs, error::Error};
 
 use crate::bank::{Currency, Store, StoreError};
 
+/// Heap the NVS library needs, in bytes. It uses about 1 KB normally, but up to
+/// 28 KB if the partition is full of other data (see tests/heap.rs).
+pub const HEAP_SIZE: usize = 32 * 1024;
+
 const NAMESPACE: Key = Key::from_str("bank");
 const SELECTED: Key = Key::from_str("sel");
 

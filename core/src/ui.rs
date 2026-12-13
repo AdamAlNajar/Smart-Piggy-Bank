@@ -1,4 +1,4 @@
-//! Every screen the OLED can show. Each function renders a full frame.
+//! Every screen the OLED can show. Each function expects a cleared canvas.
 //! Layouts originally designed in Lopaka (AdafruitGFX Mono, SSD1306 128x64).
 
 use crate::bank::{Bank, Currency, Money, Store};
@@ -31,7 +31,6 @@ fn tries_left(c: &mut Canvas, y: i32, attempts_left: u8) {
 }
 
 pub fn boot(c: &mut Canvas) {
-    c.clear();
     c.font = BIG;
     c.print_centered(18, "Smart ATM");
     c.font = SMALL;
@@ -40,7 +39,6 @@ pub fn boot(c: &mut Canvas) {
 
 /// Locked, waiting for coins / PIN.
 pub fn idle(c: &mut Canvas, currency: Currency) {
-    c.clear();
     title_bar(c, false);
     c.hline(0, 11, WIDTH);
 
@@ -48,19 +46,18 @@ pub fn idle(c: &mut Canvas, currency: Currency) {
     c.print_centered(20, "Insert coins in:");
 
     // selected currency, white box with black text
-    c.fill_round_rect(40, 24, 48, 18, 3);
+    c.fill_round_rect(40, 24, 48, 18);
     c.text_color = Color::Black;
     c.font = BIG;
     c.print_centered(26, currency.name());
     c.text_color = Color::White;
 
     c.font = SMALL;
-    c.print_centered(52, "A/B/C/D = currency");
-    c.print_centered(61, "# = enter PIN");
+    c.print_centered(52, "Up/Down = currency");
+    c.print_centered(61, "OK = enter PIN");
 }
 
 pub fn unknown_coin(c: &mut Canvas, pulses: u8, currency: Currency) {
-    c.clear();
     c.font = BIG;
     c.print_centered(10, "Unknown");
     c.print_centered(28, "coin");
@@ -70,44 +67,51 @@ pub fn unknown_coin(c: &mut Canvas, pulses: u8, currency: Currency) {
 }
 
 pub fn coin_added(c: &mut Canvas, currency: Currency, amount: Money) {
-    c.clear();
     c.font = BIG;
     c.print_centered(16, format_args!("+{amount} {}", currency.name()));
     c.font = SMALL;
     c.print_centered(46, "added to balance");
 }
 
-pub fn enter_pin(c: &mut Canvas, digits: usize, attempts_left: u8) {
+/// `entered` digits are done and hidden; `digit` (ASCII) is the one being chosen.
+pub fn enter_pin(c: &mut Canvas, entered: usize, digit: u8, attempts_left: u8) {
     const BOX_W: i32 = 14;
     const BOX_H: i32 = 16;
     const GAP: i32 = 6;
     const COUNT: i32 = PIN_LENGTH as i32;
 
-    c.clear();
     c.font = SMALL;
     c.print(40, 9, "Enter Pin");
 
-    // One box per PIN digit, '*' in the ones already typed
+    // One box per PIN digit, the current one filled
     let left = (WIDTH - (COUNT * BOX_W + (COUNT - 1) * GAP)) / 2;
+    let entered = entered as i32;
     c.font = BIG;
     for i in 0..COUNT {
         let x = left + i * (BOX_W + GAP);
-        c.rect(x, 18, BOX_W, BOX_H);
-        if i < digits as i32 {
-            c.print(x + 2, 19, "*");
+        if i == entered {
+            c.fill_rect(x, 18, BOX_W, BOX_H, Color::White);
+            c.text_color = Color::Black;
+            c.print(x + 2, 19, digit as char);
+            c.text_color = Color::White;
+        } else {
+            c.rect(x, 18, BOX_W, BOX_H);
+            if i < entered {
+                c.print(x + 2, 19, "*");
+            }
         }
     }
 
     c.font = SMALL;
     if attempts_left < MAX_PIN_ATTEMPTS {
-        tries_left(c, 46, attempts_left);
+        tries_left(c, 43, attempts_left);
     }
-    c.print_centered(61, "# = OK    * = Delete");
+    c.print_centered(53, "Up/Down = digit");
+    c.print_centered(61, "OK = next  Back = delete");
 }
 
 /// `progress` goes from 0 to 1 while the lock is open.
 pub fn pin_correct(c: &mut Canvas, progress: f32) {
-    c.clear();
     lock_icon(c, 60, 12, true);
     c.font = SMALL;
     c.print(16, 34, "Correct Pin.. Opening");
@@ -117,14 +121,12 @@ pub fn pin_correct(c: &mut Canvas, progress: f32) {
 }
 
 pub fn pin_wrong(c: &mut Canvas, attempts_left: u8) {
-    c.clear();
     c.font = SMALL;
     c.print(38, 34, "Wrong Pin...");
     tries_left(c, 48, attempts_left);
 }
 
 pub fn locked_out(c: &mut Canvas, seconds_left: u64) {
-    c.clear();
     lock_icon(c, 60, 6, false);
     c.font = SMALL;
     c.print_centered(30, "Too many wrong PINs");
@@ -134,7 +136,6 @@ pub fn locked_out(c: &mut Canvas, seconds_left: u64) {
 
 /// Main screen after authentication.
 pub fn balances<S: Store>(c: &mut Canvas, bank: &Bank<S>) {
-    c.clear();
     title_bar(c, true);
 
     for (y, currency) in (14..).step_by(9).zip(Currency::ALL) {
@@ -148,10 +149,9 @@ pub fn balances<S: Store>(c: &mut Canvas, bank: &Bank<S>) {
 }
 
 pub fn confirm_clear(c: &mut Canvas) {
-    c.clear();
     c.font = NORMAL;
     c.print_centered(10, "Box emptied?");
     c.font = SMALL;
     c.print_centered(32, "This resets all balances");
-    c.print_centered(52, "# = Yes    * = No");
+    c.print_centered(52, "OK = Yes    Back = No");
 }

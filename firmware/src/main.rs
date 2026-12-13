@@ -14,17 +14,17 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     flash::Flash,
-    gpio::{DriveMode, Event, Input, InputConfig, Io, Level, Output, OutputConfig, Pull},
+    gpio::{Event, Input, InputConfig, Io, Level, Output, Pull},
     i2c::master::{Config as I2cConfig, I2c, SoftwareTimeout},
     time::{Duration, Instant, Rate},
 };
 use smart_atm_core::{
     App, Bank, Lock,
+    buttons::Buttons,
     config::{COIN_GAP_MS, COIN_MIN_PULSE_MS, FRAME_MS},
     gfx::Canvas,
-    keypad::Keypad,
     line::LineReader,
-    nvs_store::NvsStore,
+    nvs_store::{HEAP_SIZE, NvsStore},
     pulse::PulseDecoder,
     ui,
 };
@@ -48,7 +48,7 @@ const COIN_ACTIVE_LEVEL: Level = Level::Low;
 #[esp_hal::main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
-    esp_alloc::heap_allocator!(size: 64 * 1024); // for the NVS library
+    esp_alloc::heap_allocator!(size: HEAP_SIZE);
 
     // UART0 (TX 43, RX 44): the USB-C port marked "COM", 115200 baud.
     let mut serial = esp_log::init_uart_split!(p);
@@ -59,28 +59,18 @@ fn main() -> ! {
     // ---------------------------------------------------------------- pins
 
     // Solenoid lock relay. Once it's wired, put its pin here:
-    //   Some(Output::new(p.GPIO21, RELAY_IDLE_LEVEL, OutputConfig::default()))
+    //   Some(Output::new(p.GPIO21, RELAY_IDLE_LEVEL, Default::default()))
     let relay = Relay(None);
 
-    // 4x4 keypad: pins 1-8 (left to right, keys facing you) are rows 1-4, then
-    // columns 1-4. If presses come out as the wrong key, swap the order here.
-    let row = InputConfig::default().with_pull(Pull::Up);
-    let col = OutputConfig::default().with_drive_mode(DriveMode::OpenDrain);
-    let mut matrix = KeyMatrix {
-        rows: [
-            Input::new(p.GPIO4, row),
-            Input::new(p.GPIO5, row),
-            Input::new(p.GPIO6, row),
-            Input::new(p.GPIO7, row),
-        ],
-        cols: [
-            Output::new(p.GPIO15, Level::High, col),
-            Output::new(p.GPIO16, Level::High, col),
-            Output::new(p.GPIO17, Level::High, col),
-            Output::new(p.GPIO18, Level::High, col),
-        ],
-        delay,
-    };
+    // Push buttons, each between its pin and GND. No resistors needed.
+    let pull_up = InputConfig::default().with_pull(Pull::Up);
+    // In the order of `Button::ALL`.
+    let button_pins = [
+        Input::new(p.GPIO4, pull_up), // Up
+        Input::new(p.GPIO5, pull_up), // Down
+        Input::new(p.GPIO6, pull_up), // OK
+        Input::new(p.GPIO7, pull_up), // Back
+    ];
 
     // Coin acceptor, 4-pin socket: DC12V | COIN | GND | COUNTER
     //   COIN -> GPIO10 with a 10k pull-up to 3.3V (NOT 12V)
@@ -129,10 +119,10 @@ fn main() -> ! {
     }
 
     let mut app = App::new(bank, relay, millis());
-    let mut keypad = Keypad::default();
+    let mut buttons = Buttons::default();
     let mut line_reader = LineReader::default();
     let mut next_frame = 0;
-    log::info!("Ready. Type keys (e.g. 1234#) or 'coin AED 0.50'.");
+    log::info!("Ready. Type buttons (e.g. 'ok up up') or 'coin AED 0.50'.");
 
     loop {
         let mut buf = [0; 32];
@@ -143,9 +133,9 @@ fn main() -> ! {
             }
         }
 
-        if let Some(key) = keypad.poll(millis(), || matrix.scan()) {
-            log::info!("[key] {}", key as char);
-            app.on_key(key, millis());
+        if let Some(button) = buttons.poll(millis(), || read_buttons(&button_pins)) {
+            log::info!("[button] {}", button.name());
+            app.on_button(button, millis());
         }
 
         if let Some(pulses) = poll_coin_acceptor() {
@@ -184,31 +174,11 @@ impl Lock for Relay {
     }
 }
 
-// -------------------------------------------------------------------- keypad
+// -------------------------------------------------------------------- buttons
 
-struct KeyMatrix {
-    rows: [Input<'static>; 4],
-    cols: [Output<'static>; 4],
-    delay: Delay,
-}
-
-impl KeyMatrix {
-    /// Pulls one column low at a time; a pressed key pulls its row low with it.
-    fn scan(&mut self) -> u16 {
-        let mut down = 0;
-        for (c, col) in self.cols.iter_mut().enumerate() {
-            col.set_low();
-            self.delay.delay_micros(5);
-            for (r, row) in self.rows.iter().enumerate() {
-                if row.is_low() {
-                    down |= 1 << (r * 4 + c);
-                }
-            }
-            col.set_high();
-            self.delay.delay_micros(5); // let the pull-ups raise the rows again
-        }
-        down
-    }
+/// One bit per pressed button, the first pin in bit 0.
+fn read_buttons(pins: &[Input<'static>]) -> u8 {
+    pins.iter().enumerate().fold(0, |down, (i, pin)| down | u8::from(pin.is_low()) << i)
 }
 
 // -------------------------------------------------------------------- coin acceptor

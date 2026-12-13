@@ -4,13 +4,14 @@
 
 use crate::bank::{CURRENCY_COUNT, Currency};
 
-// ---------- Keypad ----------
-/// Rows top to bottom, keys facing you.
-pub const KEYPAD_KEYMAP: [[u8; 4]; 4] = [*b"123A", *b"456B", *b"789C", *b"*0#D"];
-pub const KEYPAD_SCAN_MS: u64 = 10; // also the debounce time
+// ---------- Push buttons ----------
+/// Two readings this far apart must agree, which filters out contact bounce.
+pub const BUTTON_SCAN_MS: u64 = 10;
 
 // ---------- PIN / security ----------
-pub const PIN_CODE: &[u8] = b"1234"; // change me
+pub const PIN_CODE: &[u8] = b"1234"; // change me; digits only, any length up to 6
+const _: () =
+    assert!(!PIN_CODE.is_empty() && PIN_CODE.len() <= 6, "1 to 6 digits fit on the screen");
 pub const PIN_LENGTH: usize = PIN_CODE.len();
 pub const MAX_PIN_ATTEMPTS: u8 = 3;
 pub const LOCKOUT_MS: u64 = 30_000; // wait after too many wrong PINs
@@ -29,8 +30,8 @@ pub const COIN_MIN_PULSE_MS: u64 = 10; // ignore glitches shorter than this
 /// Silence after the last pulse = coin finished (covers 20/50/70ms pulses).
 pub const COIN_GAP_MS: u64 = 300;
 
-/// Pulses -> value for each currency. The user picks the currency on the
-/// keypad, so the same pulse count can mean different coins in different
+/// Pulses -> value for each currency. The user picks the currency with
+/// the buttons, so the same pulse count can mean different coins in different
 /// currencies. On the acceptor, set each coin's "P" value to the pulse count
 /// listed here. It learns up to 6 coin types per A/B switch position.
 pub struct CoinDef {
@@ -51,7 +52,7 @@ pub struct CurrencyDef {
     pub coins: &'static [CoinDef],
 }
 
-/// In the order of [`Currency`]: keypad A, B, C, D.
+/// In the order of [`Currency`], which is also the order on the idle screen.
 pub const CURRENCIES: [CurrencyDef; CURRENCY_COUNT] = [
     CurrencyDef { name: "AED", rate_to_aed: 1.0, coins: &[coin(1, 25), coin(2, 50), coin(4, 100)] },
     CurrencyDef {
