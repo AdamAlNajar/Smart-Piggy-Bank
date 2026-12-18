@@ -9,7 +9,7 @@ use crate::bank::{CURRENCY_COUNT, Currency};
 pub const BUTTON_SCAN_MS: u64 = 10;
 
 // ---------- PIN / security ----------
-pub const PIN_CODE: &[u8] = b"1234"; // change me; digits only, any length up to 6
+pub const PIN_CODE: &[u8] = b"271010"; // change me; digits only, any length up to 6
 const _: () =
     assert!(!PIN_CODE.is_empty() && PIN_CODE.len() <= 6, "1 to 6 digits fit on the screen");
 pub const PIN_LENGTH: usize = PIN_CODE.len();
@@ -53,6 +53,7 @@ pub struct CurrencyDef {
 }
 
 /// In the order of [`Currency`], which is also the order on the idle screen.
+/// TO FIX : JOD AND BYN PULSES
 pub const CURRENCIES: [CurrencyDef; CURRENCY_COUNT] = [
     CurrencyDef { name: "AED", rate_to_aed: 1.0, coins: &[coin(1, 25), coin(2, 50), coin(4, 100)] },
     CurrencyDef {
